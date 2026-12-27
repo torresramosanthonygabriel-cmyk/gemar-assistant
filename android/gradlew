@@ -1,0 +1,15 @@
+#!/bin/sh
+
+if command -v gradle >/dev/null 2>&1; then
+    exec gradle "$@"
+fi
+
+GRADLE_HOME="$HOME/.gemar/gradle-8.9"
+if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
+    mkdir -p "$HOME/.gemar"
+    curl -fsSLo /tmp/gemar-gradle-8.9.zip \
+        https://services.gradle.org/distributions/gradle-8.9-bin.zip
+    unzip -q -o /tmp/gemar-gradle-8.9.zip -d "$HOME/.gemar"
+fi
+
+exec "$GRADLE_HOME/bin/gradle" "$@"

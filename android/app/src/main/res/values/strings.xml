@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Gemar</string>
+    <string name="gemar_a11y_desc">Permite a Gemar leer la pantalla y ejecutar acciones que tú confirmes.</string>
+</resources>

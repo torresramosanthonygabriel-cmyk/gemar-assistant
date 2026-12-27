@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Gemar" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#041836</item>
+        <item name="android:navigationBarColor">#041836</item>
+    </style>
+</resources>
