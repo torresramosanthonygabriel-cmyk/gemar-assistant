@@ -10,10 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,13 +36,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.Calendar
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var actions: GemarActions
     private val offlineAssistant by lazy { GemarOfflineAssistant(this) }
-    private var recognizer: SpeechRecognizer? = null
-    private var localTts: TextToSpeech? = null
+    private val offlineSpeech by lazy { GemarSpeech(this) }
     private var flashlightOn = false
 
     private val requestPermissions =
@@ -88,6 +83,7 @@ class MainActivity : ComponentActivity() {
         var selectedTab by remember { mutableStateOf(initialTab) }
         var modelReady by remember { mutableStateOf(false) }
         var voiceReady by remember { mutableStateOf(false) }
+        var recognizerReady by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("Preparando IA local...") }
         var reply by remember { mutableStateOf("Gemar está listo para hablar contigo.") }
         var listening by remember { mutableStateOf(false) }
@@ -100,29 +96,42 @@ class MainActivity : ComponentActivity() {
         var pending by remember { mutableStateOf<JSONArray?>(null) }
 
         DisposableEffect(Unit) {
-            localTts = createLocalVoice { voiceReady = it }
             GemarBridge.notificationTextListener = { notification ->
                 reply = "Nueva notificación: $notification"
-                speakLocally(reply, localTts?.let { voiceReady } ?: false)
+                speakLocally(reply, offlineSpeech.hasVoice())
             }
             onDispose {
-                recognizer?.destroy()
-                recognizer = null
-                localTts?.stop()
-                localTts?.shutdown()
-                localTts = null
+                offlineSpeech.close()
                 GemarBridge.notificationTextListener = null
             }
         }
 
         LaunchedEffect(Unit) {
-            try {
-                val loaded = withContext(Dispatchers.IO) { offlineAssistant.load() }
-                modelReady = loaded
-                status = if (loaded) "Listo • IA local" else "No se pudo cargar la IA local"
-            } catch (error: Exception) {
-                status = "IA local no disponible"
-                reply = error.message ?: "No se pudo iniciar el modelo local."
+            launch {
+                try {
+                    val loaded = withContext(Dispatchers.IO) { offlineAssistant.load() }
+                    modelReady = loaded
+                    status = if (loaded) "Listo • IA local" else "No se pudo cargar la IA local"
+                } catch (error: Exception) {
+                    status = "IA local no disponible"
+                    reply = error.message ?: "No se pudo iniciar el modelo local."
+                }
+            }
+            launch {
+                try {
+                    recognizerReady = withContext(Dispatchers.IO) {
+                        offlineSpeech.loadRecognizer()
+                    }
+                } catch (error: Exception) {
+                    reply = error.message ?: "No se pudo preparar el reconocedor offline."
+                }
+            }
+            launch {
+                try {
+                    voiceReady = withContext(Dispatchers.IO) { offlineSpeech.loadVoice() }
+                } catch (error: Exception) {
+                    reply = error.message ?: "No se pudo preparar la voz offline."
+                }
             }
         }
 
@@ -163,6 +172,7 @@ class MainActivity : ComponentActivity() {
                         listening = listening,
                         isProcessing = isProcessing,
                         modelReady = modelReady,
+                        recognizerReady = recognizerReady,
                         voiceReady = voiceReady,
                         ownerName = ownerName,
                         onMic = {
@@ -247,6 +257,7 @@ class MainActivity : ComponentActivity() {
         listening: Boolean,
         isProcessing: Boolean,
         modelReady: Boolean,
+        recognizerReady: Boolean,
         voiceReady: Boolean,
         ownerName: String,
         onMic: () -> Unit,
@@ -277,7 +288,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Button(
                         onClick = onMic,
-                        enabled = modelReady && !isProcessing,
+                        enabled = modelReady && recognizerReady && !listening && !isProcessing,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = accent),
                         modifier = Modifier.size(150.dp)
@@ -304,10 +315,25 @@ class MainActivity : ComponentActivity() {
             }
             if (!voiceReady) {
                 Text(
-                    "Instala una voz española offline para escuchar las respuestas.",
+                    "Preparando la voz mexicana offline...",
                     color = Muted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 8.dp)
+                )
+            } else if (recognizerReady) {
+                Text(
+                    "Voz mexicana y reconocedor Vosk: funcionando sin conexión.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            if (!recognizerReady) {
+                Text(
+                    "Preparando el reconocedor de español offline...",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
             pending?.let {
@@ -536,62 +562,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createLocalVoice(onReady: (Boolean) -> Unit): TextToSpeech {
-        lateinit var engine: TextToSpeech
-        engine = TextToSpeech(this) { result ->
-            val spanishVoice = if (result == TextToSpeech.SUCCESS) {
-                engine.voices?.filter {
-                    it.locale.language == "es" && !it.isNetworkConnectionRequired
-                }?.maxByOrNull { it.quality }
-            } else null
-            if (spanishVoice != null) {
-                engine.voice = spanishVoice
-                engine.setLanguage(spanishVoice.locale)
-                engine.setPitch(0.82f)
-                engine.setSpeechRate(0.9f)
-            }
-            onReady(spanishVoice != null)
-        }
-        return engine
-    }
-
     private fun speakLocally(text: String, voiceReady: Boolean) {
-        if (voiceReady) localTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gemar-response")
+        if (!voiceReady) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                offlineSpeech.speak(text)
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        error.message ?: "No se pudo reproducir la respuesta.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
     }
 
     private fun listenOnce(onText: (String) -> Unit, onFailure: (String) -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        ) {
-            onFailure("Este teléfono no ofrece reconocimiento de voz sin conexión. Usa el chat.")
-            return
+        lifecycleScope.launch(Dispatchers.IO) {
+            offlineSpeech.listenOnce(
+                onText = { text -> runOnUiThread { onText(text) } },
+                onError = { message -> runOnUiThread { onFailure(message) } }
+            )
         }
-        recognizer?.destroy()
-        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onResults(results: Bundle?) {
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    if (text.isNotBlank()) onText(text) else onFailure("No se reconoció ninguna orden.")
-                }
-                override fun onError(error: Int) =
-                    onFailure("No se pudo reconocer la voz. Usa el chat.")
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-        }
-        recognizer?.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES").toLanguageTag())
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            }
-        )
     }
 
     private fun runCommand(text: String, callback: (String, Boolean, JSONArray) -> Unit) {
@@ -658,8 +652,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        recognizer?.destroy()
-        localTts?.shutdown()
         super.onDestroy()
     }
 }

@@ -10,7 +10,6 @@ durante el uso.
 ## Android sin conexión
 
 Consulta `android/README.md` para compilar e instalar la app. La primera compilación descarga
-el modelo Qwen2.5 0.5B Q4_K_M (~350–500 MB) y lo incluye en el paquete. Después de instalarla,
-la IA y los datos de conversación funcionan localmente. El reconocimiento de voz offline depende
-de que el teléfono tenga un servicio compatible; también se puede escribir. La voz de salida usa
-una voz española offline instalada en el motor nativo de Android.
+el modelo Qwen2.5 0.5B Q4_K_M (~350–500 MB), el reconocedor Vosk para español y la voz Piper
+mexicana `es_MX-claude-high`. Después de instalarla, la IA, el reconocimiento y la síntesis de voz
+funcionan localmente; Gemar no necesita internet durante el uso.

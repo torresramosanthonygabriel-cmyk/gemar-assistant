@@ -16,24 +16,33 @@ otras apps, llamadas, mensajes o accesibilidad deben confirmarse y usar los perm
 
 ## Compilar
 
-1. Instala Android Studio Narwhal o una versión compatible y Android SDK 35.
-2. Abre el directorio `android/` y sincroniza Gradle.
-3. Compila la app. Gradle descarga el modelo Qwen2.5 0.5B Instruct Q4_K_M desde Hugging Face
-   y lo empaqueta como recurso de la aplicación. La primera compilación requiere internet; el
-   modelo añade aproximadamente 350–500 MB al APK. La aplicación instalada no necesita internet.
+1. Instala Android Studio, Android SDK 35 y JDK 17.
+2. Clona este repositorio y abre el directorio `android/` en Android Studio.
+3. Sincroniza Gradle y pulsa **Run** o compila el APK. La primera compilación requiere internet
+   para descargar el modelo GGUF de Qwen (~350–500 MB), el reconocedor Vosk de español, el SDK de
+   Sherpa ONNX, la voz mexicana Piper (~21 MB) y los datos de pronunciación eSpeak.
+4. Conecta un dispositivo Android 8.0 (API 26) o posterior, pulsa **Run** y concede el permiso
+   de micrófono. También puedes generar el APK desde **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
+5. La primera apertura extrae el modelo Vosk al almacenamiento privado de la app. Después, IA,
+   reconocimiento y síntesis de voz funcionan sin internet ni servicios de voz instalados aparte.
 
-La licencia del modelo es Apache-2.0. El modelo cuantizado se distribuye desde
-`bartowski/Qwen2.5-0.5B-Instruct-GGUF`.
+El APK de depuración queda en `app/build/outputs/apk/debug/app-debug.apk`. Gradle valida los
+SHA-256 del SDK de Sherpa ONNX y de la voz Piper antes de empaquetarlos.
 
 ## Voz
 
-- La entrada hablada usa el reconocedor en el dispositivo de Android (Android 12 o posterior,
-  con un servicio offline compatible). Si no está disponible, se pueden escribir las órdenes.
-- La salida usa TextToSpeech nativo y una voz española instalada que no requiera conexión.
-  Gemar reduce el tono y la velocidad para un estilo de asistente sereno; la voz exacta depende
-  del motor y la voz disponibles en cada teléfono.
-- Para instalar voces o modelos de reconocimiento offline, usa los ajustes de voz de Android
-  antes de desconectar el teléfono.
+- La entrada usa el modelo pequeño de español de Vosk, incluido en el APK y ejecutado en el
+  teléfono; no depende del reconocedor de Google/Android ni de paquetes descargados en el sistema.
+- La salida incluye la voz Piper `es_MX-claude-high` cuantizada a int8 y se sintetiza localmente con
+  Sherpa ONNX. La pronunciación tiene base mexicana, y Gemar mantiene un tono latinoamericano
+  cercano con sarcasmo ligero y respetuoso.
+- La voz se descarga y empaqueta durante la compilación; no hay una descarga de voz al abrir la app.
+- También puedes escribir órdenes en **Chat** si no quieres usar el micrófono.
+
+El modelo GGUF de Qwen se distribuye desde
+`bartowski/Qwen2.5-0.5B-Instruct-GGUF` bajo Apache-2.0. Sherpa ONNX y la biblioteca Android de
+Vosk se distribuyen bajo Apache-2.0. Consulta los avisos/licencias publicados junto a los modelos
+Piper y Vosk antes de redistribuir una compilación de la app.
 
 ## Privacidad y permisos
 
