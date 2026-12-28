@@ -14,13 +14,28 @@ funcionan en el dispositivo y la app no solicita permiso de internet.
 La capa flotante requiere permiso "Mostrar sobre otras aplicaciones". Las acciones que afectan
 otras apps, llamadas, mensajes o accesibilidad deben confirmarse y usar los permisos del sistema.
 
-## Compilar
+## Abrir y compilar en Android Studio
 
-1. Instala Android Studio Narwhal o una versión compatible y Android SDK 35.
-2. Abre el directorio `android/` y sincroniza Gradle.
-3. Compila la app. Gradle descarga el modelo Qwen2.5 0.5B Instruct Q4_K_M desde Hugging Face
-   y lo empaqueta como recurso de la aplicación. La primera compilación requiere internet; el
-   modelo añade aproximadamente 350–500 MB al APK. La aplicación instalada no necesita internet.
+1. Instala Android Studio Narwhal o una versión compatible.
+2. En **SDK Manager**, instala **Android SDK Platform 35**. En **Settings > Build, Execution,
+   Deployment > Build Tools > Gradle**, selecciona **JDK 17** o el **Embedded JDK** compatible
+   incluido con Android Studio. El proyecto usa Android Gradle Plugin 8.7.3; no selecciones un
+   JDK no compatible, como JDK 27.
+3. En Android Studio, elige **Open** y selecciona la carpeta `android/` de este repositorio.
+   No abras la raíz del repositorio: el proyecto Gradle está dentro de `android/`.
+4. Acepta **Sync Project with Gradle Files** y espera a que termine la sincronización.
+5. Para crear el APK, usa **Build > Build Bundle(s) / APK(s) > Build APK(s)**. Android Studio
+   muestra una notificación con **locate** cuando termina; el APK de depuración queda en
+   `app/build/outputs/apk/debug/app-debug.apk`. Con un emulador abierto o un teléfono conectado
+   con depuración USB, pulsa **Run** para instalarlo.
+
+La primera sincronización/compilación necesita internet para Gradle y sus dependencias. Al
+compilar, Gradle descarga el modelo Qwen2.5 0.5B Instruct Q4_K_M desde Hugging Face y lo empaqueta
+en la app; el modelo añade aproximadamente 350–500 MB al APK. La app instalada no necesita
+internet.
+
+También puedes compilar desde una terminal en esta carpeta con `./gradlew assembleDebug` (Windows:
+`gradlew.bat assembleDebug`). El wrapper del proyecto instala/usa Gradle 8.9.
 
 La licencia del modelo es Apache-2.0. El modelo cuantizado se distribuye desde
 `bartowski/Qwen2.5-0.5B-Instruct-GGUF`.

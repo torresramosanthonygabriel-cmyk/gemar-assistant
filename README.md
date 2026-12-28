@@ -7,10 +7,11 @@ durante el uso.
 
 - `android/`: aplicación Kotlin/Jetpack Compose con IA GGUF en el dispositivo.
 
-## Android sin conexión
+## Abrir en Android Studio
 
-Consulta `android/README.md` para compilar e instalar la app. La primera compilación descarga
-el modelo Qwen2.5 0.5B Q4_K_M (~350–500 MB) y lo incluye en el paquete. Después de instalarla,
-la IA y los datos de conversación funcionan localmente. El reconocimiento de voz offline depende
-de que el teléfono tenga un servicio compatible; también se puede escribir. La voz de salida usa
+Abre la carpeta `android/` en Android Studio (no la raíz del repositorio) y sigue
+[la guía de compilación](android/README.md). La primera compilación descarga el modelo
+Qwen2.5 0.5B Q4_K_M (~350–500 MB) y lo incluye en el APK. Una vez instalada, la IA y los
+datos de conversación funcionan localmente. El reconocimiento de voz offline depende de que
+el teléfono tenga un servicio compatible; también se puede escribir. La voz de salida usa
 una voz española offline instalada en el motor nativo de Android.
