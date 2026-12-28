@@ -50,17 +50,17 @@ val isValidGemarModel: (File) -> Boolean = { model ->
             input.readNBytes(4).contentEquals(byteArrayOf(71, 71, 85, 70))
         }
     }
-    val isValidGemarVoskModel: (File) -> Boolean = { modelZip ->
-        if (!modelZip.isFile || modelZip.length() < 10_000_000L) {
-            false
-        } else {
-            try {
-                java.util.zip.ZipFile(modelZip).use { zip ->
-                    zip.getEntry("vosk-model-small-es-0.42/am/final.mdl") != null
-                }
-            } catch (_: java.io.IOException) {
-                false
+}
+val isValidGemarVoskModel: (File) -> Boolean = { modelZip ->
+    if (!modelZip.isFile || modelZip.length() < 10_000_000L) {
+        false
+    } else {
+        try {
+            java.util.zip.ZipFile(modelZip).use { zip ->
+                zip.getEntry("vosk-model-small-es-0.42/am/final.mdl") != null
             }
+        } catch (_: java.io.IOException) {
+            false
         }
     }
 }
