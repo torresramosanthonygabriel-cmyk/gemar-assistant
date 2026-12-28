@@ -1,12 +1,71 @@
+import java.io.File
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val gemarApiBaseUrl = providers.gradleProperty("GEMAR_API_BASE_URL")
-    .orElse("https://gemar-api.onrender.com")
-    .get()
+val gemarModelFileName = "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
+val gemarModelUrl =
+    "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/$gemarModelFileName"
+val generatedModelAssets = layout.buildDirectory.dir("generated/gemarModel/assets")
+val gemarModelFile = generatedModelAssets.map { it.file(gemarModelFileName) }
+val isValidGemarModel: (File) -> Boolean = { model ->
+    if (!model.isFile || model.length() !in 100_000_000L..550_000_000L) {
+        false
+    } else {
+        model.inputStream().use { input ->
+            input.readNBytes(4).contentEquals(byteArrayOf(71, 71, 85, 70))
+        }
+    }
+}
+val downloadGemarModel = tasks.register("downloadGemarModel") {
+    inputs.property("modelUrl", gemarModelUrl)
+    outputs.file(gemarModelFile)
+    outputs.upToDateWhen { isValidGemarModel(gemarModelFile.get().asFile) }
+    doLast {
+        val destination = gemarModelFile.get().asFile
+        destination.parentFile.mkdirs()
+        val temporary = File(destination.parentFile, "${destination.name}.download")
+        try {
+            URL(gemarModelUrl).openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 600_000
+            }.getInputStream().use { input ->
+                temporary.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (temporary.length() < 100_000_000L) {
+                throw GradleException("The downloaded Gemar model is incomplete.")
+            }
+            if (temporary.length() > 550_000_000L) {
+                throw GradleException("The downloaded Gemar model is larger than expected.")
+            }
+            val magic = temporary.inputStream().use { input ->
+                val bytes = ByteArray(4)
+                var offset = 0
+                while (offset < bytes.size) {
+                    val count = input.read(bytes, offset, bytes.size - offset)
+                    if (count < 0) throw GradleException("The downloaded GGUF model is incomplete.")
+                    offset += count
+                }
+                bytes
+            }
+            if (!magic.contentEquals(byteArrayOf(71, 71, 85, 70))) {
+                throw GradleException("The downloaded file is not a valid GGUF model.")
+            }
+            if (destination.exists() && !destination.delete()) {
+                throw GradleException("Could not replace the existing Gemar model.")
+            }
+            if (!temporary.renameTo(destination)) {
+                throw GradleException("Could not install the downloaded Gemar model.")
+            }
+        } finally {
+            temporary.delete()
+        }
+    }
+}
 
 android {
     namespace = "com.gemar.android"
@@ -18,12 +77,16 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
-        buildConfigField("String", "GEMAR_API_BASE_URL", "\"$gemarApiBaseUrl\"")
     }
 
     buildFeatures {
         compose = true
-        buildConfig = true
+    }
+
+    sourceSets.getByName("main").assets.srcDir(generatedModelAssets)
+
+    androidResources {
+        noCompress += "gguf"
     }
 
     compileOptions {
@@ -33,6 +96,12 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Assets")) {
+        dependsOn(downloadGemarModel)
     }
 }
 
@@ -46,9 +115,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("com.llamatik:core:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

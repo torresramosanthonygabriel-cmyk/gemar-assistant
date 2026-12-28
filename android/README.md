@@ -1,40 +1,36 @@
 # Gemar Android
 
-Gemar es un asistente Android con login compartido, interfaz azul, entrada por voz y texto,
-Accesibilidad, notificaciones y acciones nativas.
+Gemar es un asistente Android sin registro ni backend. La IA, el historial y la voz de salida
+funcionan en el dispositivo y la app no solicita permiso de internet.
 
-## Importar
+## Compilar
 
-1. Instala Android Studio Narwhal o una versión compatible.
-2. Abre `/root/gemar/android`.
-3. Configura Android SDK 35.
-4. Sincroniza Gradle.
+1. Instala Android Studio Narwhal o una versión compatible y Android SDK 35.
+2. Abre el directorio `android/` y sincroniza Gradle.
+3. Compila la app. Gradle descarga el modelo Qwen2.5 0.5B Instruct Q4_K_M desde Hugging Face
+   y lo empaqueta como recurso de la aplicación. La primera compilación requiere internet; el
+   modelo añade aproximadamente 350–500 MB al APK. La aplicación instalada no necesita internet.
 
-## Backend
+La licencia del modelo es Apache-2.0. El modelo cuantizado se distribuye desde
+`bartowski/Qwen2.5-0.5B-Instruct-GGUF`.
 
-Lee `../server/README.md` y arranca el servidor FastAPI antes de probar la app.
+## Voz
 
-## Configuración local
+- La entrada hablada usa el reconocedor en el dispositivo de Android (Android 12 o posterior,
+  con un servicio offline compatible). Si no está disponible, se pueden escribir las órdenes.
+- La salida usa TextToSpeech nativo y una voz española instalada que no requiera conexión.
+  Gemar reduce el tono y la velocidad para un estilo de asistente sereno; la voz exacta depende
+  del motor y la voz disponibles en cada teléfono.
+- Para instalar voces o modelos de reconocimiento offline, usa los ajustes de voz de Android
+  antes de desconectar el teléfono.
 
-La URL del backend se configura con la propiedad Gradle `GEMAR_API_BASE_URL`. Su valor
-predeterminado apunta a:
+## Privacidad y permisos
 
-```text
-https://gemar-api.onrender.com
-```
+El historial se guarda en el almacenamiento privado de la app. Las acciones de accesibilidad y
+notificaciones siguen siendo opcionales y requieren activarse en los ajustes de Android.
+Acciones que llaman, escriben en otras apps o responden notificaciones requieren confirmación.
+Si Gemar abre otra aplicación, esa aplicación conserva sus propios permisos y comportamiento de
+red.
 
-Si Render asigna otro dominio, cambia `GEMAR_API_BASE_URL` en `gradle.properties` antes de
-compilar. Para pruebas locales, se puede proporcionar la propiedad al compilar; recuerda que
-Android bloquea HTTP no cifrado por defecto.
-
-## Permisos
-
-El app solicita permisos normales y abre los ajustes para:
-
-- Accesibilidad
-- Acceso a notificaciones
-- Modificar ajustes del sistema
-- Mostrar sobre otras apps
-
-Android no permite que una app normal acceda libremente a bloqueo de pantalla, modo avión,
-SMS protegidos, instalación silenciosa ni control completo invisible de todas las apps.
+Android no permite que una app normal acceda libremente a bloqueo de pantalla, modo avión, SMS
+protegidos, instalación silenciosa ni control completo invisible de todas las apps.

@@ -45,9 +45,8 @@ class GemarActions(private val context: Context) {
         try {
             context.startActivity(intent)
         } catch (_: Exception) {
-            context.startActivity(Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(query)}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Toast.makeText(context, "No se encontró un reproductor de música local",
+                Toast.LENGTH_SHORT).show()
         }
     }
 

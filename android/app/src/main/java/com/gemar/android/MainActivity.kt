@@ -2,19 +2,19 @@ package com.gemar.android
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
-import android.content.Context
 import android.content.Intent
-import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.util.Base64
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,48 +29,27 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
-import kotlinx.coroutines.*
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    private val baseUrl = BuildConfig.GEMAR_API_BASE_URL.trimEnd('/')
-    private val http = OkHttpClient()
     private lateinit var actions: GemarActions
+    private val offlineAssistant by lazy { GemarOfflineAssistant(this) }
     private var recognizer: SpeechRecognizer? = null
-    private var player: MediaPlayer? = null
+    private var localTts: TextToSpeech? = null
 
     private val requestPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
-    private val auth by lazy {
-        val masterKey = MasterKey.Builder(this)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            this,
-            "gemar_secure_auth",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         actions = GemarActions(this)
+        getSharedPreferences("gemar_secure_auth", MODE_PRIVATE).edit().clear().apply()
         requestPermissions.launch(arrayOf(
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CALL_PHONE,
@@ -79,14 +58,14 @@ class MainActivity : ComponentActivity() {
         ))
 
         setContent {
-            var token by remember { mutableStateOf(auth.getString("token", "").orEmpty()) }
-            var displayName by remember { mutableStateOf(auth.getString("name", "").orEmpty()) }
-            var email by remember { mutableStateOf("") }
-            var password by remember { mutableStateOf("") }
-            var registerName by remember { mutableStateOf("") }
             var inCall by remember { mutableStateOf(false) }
-            var status by remember { mutableStateOf("En espera") }
-            var reply by remember { mutableStateOf("Inicia sesión para vincular tu cuenta.") }
+            var modelReady by remember { mutableStateOf(false) }
+            var voiceReady by remember { mutableStateOf(false) }
+            var isProcessing by remember { mutableStateOf(false) }
+            var status by remember { mutableStateOf("Preparando IA local...") }
+            var reply by remember {
+                mutableStateOf("Gemar funciona en este dispositivo; tus conversaciones no salen de aquí.")
+            }
             var typedCommand by remember { mutableStateOf("") }
             var pending by remember { mutableStateOf<JSONArray?>(null) }
 
@@ -108,6 +87,29 @@ class MainActivity : ComponentActivity() {
                 ) else listOf(Color(0xFF06101E), Color(0xFF0A2240))
             )
 
+            DisposableEffect(Unit) {
+                localTts = createLocalVoice { voiceReady = it }
+                onDispose {
+                    recognizer?.destroy()
+                    recognizer = null
+                    localTts?.stop()
+                    localTts?.shutdown()
+                    localTts = null
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                try {
+                    val loaded = withContext(Dispatchers.IO) { offlineAssistant.load() }
+                    modelReady = loaded
+                    status = if (loaded) "Listo • IA local" else "No se pudo cargar la IA local"
+                    if (!loaded) reply = "No se pudo iniciar el modelo local incluido en la app."
+                } catch (error: Exception) {
+                    status = "IA local no disponible"
+                    reply = error.message ?: "No se pudo iniciar el modelo local."
+                }
+            }
+
             Column(
                 modifier = Modifier.fillMaxSize().background(background).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -121,105 +123,61 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        if (inCall) "EN LLAMADA • $status"
-                        else "$status${if (displayName.isNotBlank()) " • $displayName" else ""}",
+                        if (inCall) "ESCUCHANDO • $status" else status,
                         color = Color(0xFFB7E9FF),
                         fontSize = 13.sp
                     )
                 }
 
-                if (token.isBlank()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0x66112E5C)),
-                        shape = RoundedCornerShape(18.dp)
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(190.dp)
+                            .scale(if (inCall) pulse.value else 1f)
+                            .border(3.dp, Color(0xFF29B6F6), CircleShape)
+                            .background(Color(0x331565C0), CircleShape)
+                    )
+                    Button(
+                        onClick = {
+                            inCall = true
+                            status = "Escuchando sin conexión..."
+                            listenOnce(
+                                onText = { spoken ->
+                                    inCall = false
+                                    runCommand(spoken) { result, confirm, actions ->
+                                        reply = result
+                                        status = if (confirm) "Confirmación requerida"
+                                        else "Listo • IA local"
+                                        speakLocally(result, voiceReady)
+                                        if (confirm) pending = actions else executeActions(actions)
+                                        isProcessing = false
+                                    }
+                                    isProcessing = true
+                                },
+                                onError = { message ->
+                                    inCall = false
+                                    status = "Listo • IA local"
+                                    reply = message
+                                }
+                            )
+                        },
+                        enabled = modelReady && !isProcessing,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
+                        modifier = Modifier.size(138.dp)
                     ) {
-                        Column(Modifier.padding(18.dp)) {
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = { email = it },
-                                label = { Text("Correo") },
-                                singleLine = true
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("Contraseña") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = registerName,
-                                onValueChange = { registerName = it },
-                                label = { Text("Nombre visible") },
-                                singleLine = true
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    login(email, password) { newToken, name, error ->
-                                        if (newToken != null) {
-                                            auth.edit().putString("token", newToken)
-                                                .putString("name", name.orEmpty()).apply()
-                                            token = newToken
-                                            displayName = name.orEmpty()
-                                            reply = "Bienvenido, $displayName."
-                                            status = "Conectado"
-                                        } else {
-                                            reply = error ?: "Error de acceso"
-                                        }
-                                    }
-                                }) { Text("Entrar") }
-                                OutlinedButton(onClick = {
-                                    register(email, password, registerName.ifBlank { "Usuario" }) { error ->
-                                        reply = error ?: "Cuenta creada. Ahora inicia sesión."
-                                    }
-                                }) { Text("Registrar") }
-                            }
-                        }
-                    }
-                } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(190.dp)
-                                .scale(if (inCall) pulse.value else 1f)
-                                .border(3.dp, Color(0xFF29B6F6), CircleShape)
-                                .background(Color(0x331565C0), CircleShape)
+                        Text(
+                            if (inCall) "ESCUCHANDO" else "HABLAR\nCON GEMAR",
+                            color = Color.White,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
-                        Button(
-                            onClick = {
-                                inCall = true
-                                status = "Escuchando..."
-                                listenOnce(
-                                    onText = { spoken ->
-                                        processCommand(token, spoken) { speech, confirm, actions, audio ->
-                                            reply = speech
-                                            status = if (confirm) "Confirmación requerida"
-                                            else "En línea"
-                                            playAudio(audio)
-                                            if (confirm) pending = actions else executeActions(actions)
-                                        }
-                                    },
-                                    onError = { status = "Error de voz ($it)" }
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
-                            modifier = Modifier.size(138.dp)
-                        ) {
-                            Text(
-                                if (inCall) "HABLAR" else "LLAMAR\nGEMAR",
-                                color = Color.White,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
                     }
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0x660B2A58)),
                         shape = RoundedCornerShape(16.dp),
@@ -229,32 +187,43 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(16.dp))
                     }
 
-                    if (token.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = typedCommand,
-                            onValueChange = { typedCommand = it },
-                            label = { Text("Escribe una orden") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
+                    if (!voiceReady) {
+                        Text(
+                            "No hay una voz española sin conexión instalada; puedes leer las respuestas.",
+                            color = Color(0xFFB7E9FF),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp)
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Button(
-                            onClick = {
-                                val command = typedCommand.trim()
-                                if (command.isNotEmpty()) {
-                                    typedCommand = ""
-                                    processCommand(token, command) { speech, confirm, actions, audio ->
-                                        reply = speech
-                                        status = if (confirm) "Confirmación requerida" else "En línea"
-                                        playAudio(audio)
-                                        if (confirm) pending = actions else executeActions(actions)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Enviar a Gemar") }
                     }
+
+                    OutlinedTextField(
+                        value = typedCommand,
+                        onValueChange = { typedCommand = it },
+                        label = { Text("Escribe una orden") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = modelReady && !isProcessing
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = {
+                            val command = typedCommand.trim()
+                            if (command.isNotEmpty()) {
+                                typedCommand = ""
+                                isProcessing = true
+                                runCommand(command) { result, confirm, actions ->
+                                    reply = result
+                                    status = if (confirm) "Confirmación requerida"
+                                    else "Listo • IA local"
+                                    speakLocally(result, voiceReady)
+                                    if (confirm) pending = actions else executeActions(actions)
+                                    isProcessing = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = modelReady && !isProcessing
+                    ) { Text(if (isProcessing) "Procesando localmente..." else "Enviar a Gemar") }
 
                     pending?.let { arr ->
                         Spacer(Modifier.height(8.dp))
@@ -262,11 +231,11 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = {
                                 executeActions(arr)
                                 pending = null
-                                status = "Ejecutado"
+                                status = "Acción ejecutada"
                             }) { Text("Confirmar") }
                             OutlinedButton(onClick = {
                                 pending = null
-                                status = "Cancelado"
+                                status = "Acción cancelada"
                             }) { Text("Cancelar") }
                         }
                     }
@@ -284,79 +253,58 @@ class MainActivity : ComponentActivity() {
                                 Uri.parse("package:$packageName")))
                         }) { Text("Ajustes", color = Color(0xFF81D4FA), fontSize = 11.sp) }
                     }
-                    if (token.isNotBlank()) {
-                        TextButton(onClick = {
-                            auth.edit().clear().apply()
-                            token = ""
-                            displayName = ""
-                            inCall = false
-                        }) { Text("Cerrar sesión", color = Color(0xFFFFB4A9), fontSize = 11.sp) }
-                    }
                 }
             }
         }
     }
 
-    private fun register(email: String, password: String, name: String,
-                         callback: (String?) -> Unit) {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val body = JSONObject()
-                    .put("email", email.trim())
-                    .put("password", password)
-                    .put("display_name", name.trim()).toString()
-                val request = Request.Builder()
-                    .url("$baseUrl/auth/register")
-                    .post(body.toRequestBody("application/json".toMediaType())).build()
-                val response = http.newCall(request).execute()
-                val error = if (response.isSuccessful) null
-                else response.body?.string().orEmpty()
-                withContext(Dispatchers.Main) { callback(error) }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { callback("Sin conexión con el servidor") }
+    private fun createLocalVoice(onReady: (Boolean) -> Unit): TextToSpeech {
+        lateinit var engine: TextToSpeech
+        engine = TextToSpeech(this) { result ->
+            val spanishVoice = if (result == TextToSpeech.SUCCESS) {
+                engine.voices
+                    ?.filter { it.locale.language == "es" && !it.isNetworkConnectionRequired }
+                    ?.maxByOrNull { it.quality }
+            } else {
+                null
             }
+            if (spanishVoice != null) {
+                engine.voice = spanishVoice
+                engine.setLanguage(spanishVoice.locale)
+                engine.setPitch(0.82f)
+                engine.setSpeechRate(0.9f)
+            }
+            onReady(spanishVoice != null)
+        }
+        return engine
+    }
+
+    private fun speakLocally(text: String, voiceReady: Boolean) {
+        if (voiceReady) {
+            localTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gemar-response")
         }
     }
 
-    private fun login(email: String, password: String,
-                      callback: (String?, String?, String?) -> Unit) {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val body = JSONObject()
-                    .put("email", email.trim())
-                    .put("password", password)
-                    .put("device_type", "android").toString()
-                val request = Request.Builder()
-                    .url("$baseUrl/auth/login")
-                    .post(body.toRequestBody("application/json".toMediaType())).build()
-                val response = http.newCall(request).execute()
-                if (!response.isSuccessful) {
-                    withContext(Dispatchers.Main) {
-                        callback(null, null, "Correo o contraseña incorrectos")
-                    }
-                    return@launch
-                }
-                val json = JSONObject(response.body?.string().orEmpty())
-                val token = json.getString("token")
-                val name = json.getJSONObject("user").optString("display_name", "Usuario")
-                withContext(Dispatchers.Main) { callback(token, name, null) }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { callback(null, null, "Sin conexión con el servidor") }
-            }
+    private fun listenOnce(onText: (String) -> Unit, onFailure: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        ) {
+            onFailure("Este teléfono no ofrece reconocimiento de voz sin conexión. Escribe la orden.")
+            return
         }
-    }
-
-    private fun listenOnce(onText: (String) -> Unit, onError: (Int) -> Unit) {
         recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     )?.firstOrNull().orEmpty()
-                    if (text.isNotBlank()) onText(text) else onError(-1)
+                    if (text.isNotBlank()) onText(text)
+                    else onFailure("No se reconoció ninguna orden.")
                 }
-                override fun onError(error: Int) = onError(error)
+                override fun onError(error: Int) {
+                    onFailure("No se pudo reconocer la voz sin conexión. Escribe la orden.")
+                }
                 override fun onReadyForSpeech(params: Bundle?) = Unit
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) = Unit
@@ -369,58 +317,37 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES"))
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES").toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         recognizer?.startListening(intent)
     }
 
-    private fun processCommand(
-        token: String,
+    private fun runCommand(
         text: String,
-        callback: (String, Boolean, JSONArray, String) -> Unit
+        callback: (String, Boolean, JSONArray) -> Unit
     ) {
-        CoroutineScope(Dispatchers.IO).launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val payload = JSONObject()
-                    .put("text", text)
-                    .put("device_type", "android")
-                    .put("context_items", JSONArray(GemarBridge.dumpScreenTexts()))
-                    .toString()
-                val request = Request.Builder()
-                    .url("$baseUrl/ask")
-                    .addHeader("Authorization", "Bearer $token")
-                    .post(payload.toRequestBody("application/json".toMediaType()))
-                    .build()
-                val response = http.newCall(request).execute()
-                if (!response.isSuccessful) {
-                    withContext(Dispatchers.Main) {
-                        callback("Tu sesión expiró o el servidor rechazó la petición.",
-                            false, JSONArray(), "")
-                    }
-                    return@launch
+                val response = offlineAssistant.respond(text, GemarBridge.dumpScreenTexts())
+                withContext(Dispatchers.Main) {
+                    callback(response.speech, response.requiresConfirmation, response.actions)
                 }
-                val json = JSONObject(response.body?.string().orEmpty())
+            } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     callback(
-                        json.optString("speech", "Entendido."),
-                        json.optBoolean("requires_confirmation", false),
-                        json.optJSONArray("actions") ?: JSONArray(),
-                        json.optString("audio_base64", "")
+                        error.message ?: "La IA local no pudo responder. Intenta de nuevo.",
+                        false,
+                        JSONArray()
                     )
-                }
-            } catch (_: Exception) {
-                withContext(Dispatchers.Main) {
-                    callback("No hay conexión con Gemar.", false, JSONArray(), "")
                 }
             }
         }
     }
-
     private fun executeActions(actions: JSONArray) {
         for (i in 0 until actions.length()) {
             val obj = actions.getJSONObject(i)
-            val params = obj.optJSONObject("params") ?: JSONObject()
+            val params = obj.optJSONObject("params") ?: org.json.JSONObject()
             when (obj.optString("type").uppercase()) {
                 "OPEN_APP" -> actionsExecutor.openApp(params.optString("app_name"))
                 "PLAY_MUSIC" -> actionsExecutor.playMusic(params.optString("query"))
@@ -476,28 +403,4 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun playAudio(base64Audio: String) {
-        if (base64Audio.isBlank()) return
-        try {
-            player?.stop()
-            player?.release()
-            val bytes = Base64.decode(base64Audio, Base64.DEFAULT)
-            val file = File.createTempFile("gemar_voice", ".mp3", cacheDir)
-            FileOutputStream(file).use { it.write(bytes) }
-            player = MediaPlayer().apply {
-                setDataSource(file.absolutePath)
-                prepare()
-                start()
-                setOnCompletionListener { it.release(); player = null }
-            }
-        } catch (_: Exception) {
-            player = null
-        }
-    }
-
-    override fun onDestroy() {
-        recognizer?.destroy()
-        player?.release()
-        super.onDestroy()
-    }
 }
