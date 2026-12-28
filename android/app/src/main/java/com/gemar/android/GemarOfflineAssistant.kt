@@ -133,17 +133,18 @@ Devuelve solo un objeto JSON válido con "speech" (texto breve), "requires_confi
 (booleano) y "actions" (lista). Cada acción tiene "type" y "params".
 Solo puedes emitir estas acciones: OPEN_APP, PLAY_MUSIC, CALL_CONTACT, RECORD_AUDIO,
 COMPOSE_EMAIL, DRAFT_TEXT, CLICK_TEXT, TYPE_TEXT, GLOBAL_ACTION, REPLY_NOTIFICATION,
-SET_BRIGHTNESS. Para llamadas, enviar o responder mensajes, hacer clic, escribir en otra app
+SET_BRIGHTNESS, SET_FLASHLIGHT, SET_VOLUME, LOCK_DEVICE. Para llamadas, enviar o responder mensajes, hacer clic, escribir en otra app
 o cualquier cambio sensible, requires_confirmation debe ser true. Si no entiendes una orden,
 explica brevemente la limitación y devuelve actions vacía.
 """
         val ALLOWED_ACTIONS = setOf(
             "OPEN_APP", "PLAY_MUSIC", "CALL_CONTACT", "RECORD_AUDIO", "COMPOSE_EMAIL",
             "DRAFT_TEXT", "CLICK_TEXT", "TYPE_TEXT", "GLOBAL_ACTION",
-            "REPLY_NOTIFICATION", "SET_BRIGHTNESS"
+            "REPLY_NOTIFICATION", "SET_BRIGHTNESS", "SET_FLASHLIGHT", "SET_VOLUME", "LOCK_DEVICE"
         )
         val SENSITIVE_ACTIONS = setOf(
-            "CALL_CONTACT", "COMPOSE_EMAIL", "REPLY_NOTIFICATION", "CLICK_TEXT", "TYPE_TEXT"
+            "CALL_CONTACT", "COMPOSE_EMAIL", "REPLY_NOTIFICATION", "CLICK_TEXT", "TYPE_TEXT",
+            "LOCK_DEVICE"
         )
     }
 }

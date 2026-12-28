@@ -3,6 +3,17 @@
 Gemar es un asistente Android sin registro ni backend. La IA, el historial y la voz de salida
 funcionan en el dispositivo y la app no solicita permiso de internet.
 
+## Interfaz y accesos rápidos
+
+- La sección **Voz** permite hablar con Gemar y escuchar su respuesta.
+- La sección **Chat** mantiene una conversación escrita con la IA local.
+- El **Panel** permite personalizar el nombre, los colores y los controles del dispositivo.
+- El botón flotante morado puede abrirse sobre otras apps y ofrece micrófono, chat, cámara,
+  captura, apertura de Gemar y ajustes. Actívalo desde **Panel > Controles > Widget flotante**.
+
+La capa flotante requiere permiso "Mostrar sobre otras aplicaciones". Las acciones que afectan
+otras apps, llamadas, mensajes o accesibilidad deben confirmarse y usar los permisos del sistema.
+
 ## Compilar
 
 1. Instala Android Studio Narwhal o una versión compatible y Android SDK 35.

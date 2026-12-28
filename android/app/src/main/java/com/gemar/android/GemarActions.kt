@@ -3,7 +3,11 @@ package com.gemar.android
 import android.annotation.SuppressLint
 import android.app.SearchManager
 import android.content.*
+import android.accessibilityservice.AccessibilityService
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.MediaRecorder
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
@@ -13,6 +17,30 @@ import java.io.File
 
 class GemarActions(private val context: Context) {
     private var recorder: MediaRecorder? = null
+
+    fun setFlashlight(enabled: Boolean): Boolean {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+            cameraManager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return false
+        return try {
+            cameraManager.setTorchMode(cameraId, enabled)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun setVolume(percent: Int) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val level = (audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) *
+            percent.coerceIn(0, 100) / 100f).toInt()
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
+    }
+
+    fun lockDevice(): Boolean =
+        GemarBridge.globalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
 
     fun openApp(appName: String): Boolean {
         val packageName = mapOf(

@@ -16,6 +16,20 @@ class GemarNotificationService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
         latest[sbn.packageName.lowercase()] = sbn
+        val title = sbn.notification.extras.getCharSequence("android.title")?.toString().orEmpty()
+        val text = sbn.notification.extras.getCharSequence("android.text")?.toString().orEmpty()
+        val appName = when (sbn.packageName) {
+            "com.whatsapp" -> "WhatsApp"
+            "com.google.android.gm" -> "Gmail"
+            "com.google.android.apps.messaging" -> "Mensajes"
+            else -> sbn.packageName
+        }
+        val message = buildString {
+            append(appName)
+            if (title.isNotBlank()) append(", $title")
+            if (text.isNotBlank()) append(", $text")
+        }
+        GemarBridge.notificationTextListener?.invoke(message)
     }
 
     fun reply(packageName: String, text: String): Boolean {
