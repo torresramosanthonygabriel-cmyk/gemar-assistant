@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
                                         isProcessing = false
                                     }
                                 },
-                                onError = { message ->
+                                onFailure = { message ->
                                     listening = false
                                     reply = message
                                 }
@@ -533,7 +533,7 @@ class MainActivity : ComponentActivity() {
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(intent) }.onFailure {
-            startActivity(Intent(Settings.ACTION_APPLICATIONS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(Intent(Settings.ACTION_APPLICATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
