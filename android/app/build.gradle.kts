@@ -1,5 +1,10 @@
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -31,8 +36,8 @@ val espeakModelUrl =
 val espeakModelArchive = layout.buildDirectory.file("gemarSpeech/$espeakModelFileName")
 val espeakModelSha256 = "bc4525eafe31b4e3f5e43aea495f3169e97dd2544f1bbfe95514ce8a61baee39"
 val sha256Of: (File) -> String = { file ->
-    val digest = java.security.MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input: InputStream ->
         val buffer = ByteArray(16 * 1024)
         while (true) {
             val count = input.read(buffer)
@@ -46,7 +51,7 @@ val isValidGemarModel: (File) -> Boolean = { model ->
     if (!model.isFile || model.length() !in 100_000_000L..550_000_000L) {
         false
     } else {
-        model.inputStream().use { input ->
+        model.inputStream().use { input: InputStream ->
             input.readNBytes(4).contentEquals(byteArrayOf(71, 71, 85, 70))
         }
     }
@@ -56,10 +61,10 @@ val isValidGemarVoskModel: (File) -> Boolean = { modelZip ->
         false
     } else {
         try {
-            java.util.zip.ZipFile(modelZip).use { zip ->
+            ZipFile(modelZip).use { zip: ZipFile ->
                 zip.getEntry("vosk-model-small-es-0.42/am/final.mdl") != null
             }
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
             false
         }
     }
@@ -79,8 +84,8 @@ val downloadSherpaAar = tasks.register("downloadGemarSherpaAar") {
             URL(sherpaAarUrl).openConnection().apply {
                 connectTimeout = 30_000
                 readTimeout = 600_000
-            }.getInputStream().use { input ->
-                temporary.outputStream().use { output -> input.copyTo(output) }
+            }.getInputStream().use { input: InputStream ->
+                temporary.outputStream().use { output: OutputStream -> input.copyTo(output) }
             }
             if (temporary.length() != 58_117_176L ||
                 sha256Of(temporary) != sherpaAarSha256
@@ -110,13 +115,13 @@ val downloadGemarVoskModel = tasks.register("downloadGemarVoskModel") {
             URL(voskModelUrl).openConnection().apply {
                 connectTimeout = 30_000
                 readTimeout = 600_000
-            }.getInputStream().use { input ->
-                temporary.outputStream().use { output -> input.copyTo(output) }
+            }.getInputStream().use { input: InputStream ->
+                temporary.outputStream().use { output: OutputStream -> input.copyTo(output) }
             }
             if (temporary.length() < 10_000_000L) {
                 throw GradleException("The downloaded Vosk Spanish model is incomplete.")
             }
-            val hasModel = java.util.zip.ZipFile(temporary).use { zip ->
+            val hasModel = ZipFile(temporary).use { zip: ZipFile ->
                 zip.getEntry("vosk-model-small-es-0.42/am/final.mdl") != null
             }
             if (!hasModel) {
@@ -149,8 +154,8 @@ val downloadGemarPiperModel = tasks.register("downloadGemarPiperModel") {
             URL(piperModelUrl).openConnection().apply {
                 connectTimeout = 30_000
                 readTimeout = 600_000
-            }.getInputStream().use { input ->
-                temporary.outputStream().use { output -> input.copyTo(output) }
+            }.getInputStream().use { input: InputStream ->
+                temporary.outputStream().use { output: OutputStream -> input.copyTo(output) }
             }
             if (temporary.length() != 21_216_685L ||
                 sha256Of(temporary) != piperModelSha256
@@ -184,8 +189,8 @@ val downloadGemarEspeakData = tasks.register("downloadGemarEspeakData") {
             URL(espeakModelUrl).openConnection().apply {
                 connectTimeout = 30_000
                 readTimeout = 600_000
-            }.getInputStream().use { input ->
-                temporary.outputStream().use { output -> input.copyTo(output) }
+            }.getInputStream().use { input: InputStream ->
+                temporary.outputStream().use { output: OutputStream -> input.copyTo(output) }
             }
             if (temporary.length() != 9_037_020L ||
                 sha256Of(temporary) != espeakModelSha256
@@ -268,8 +273,8 @@ val downloadGemarModel = tasks.register("downloadGemarModel") {
             URL(gemarModelUrl).openConnection().apply {
                 connectTimeout = 30_000
                 readTimeout = 600_000
-            }.getInputStream().use { input ->
-                temporary.outputStream().use { output -> input.copyTo(output) }
+            }.getInputStream().use { input: InputStream ->
+                temporary.outputStream().use { output: OutputStream -> input.copyTo(output) }
             }
             if (temporary.length() < 100_000_000L) {
                 throw GradleException("The downloaded Gemar model is incomplete.")
@@ -277,7 +282,7 @@ val downloadGemarModel = tasks.register("downloadGemarModel") {
             if (temporary.length() > 550_000_000L) {
                 throw GradleException("The downloaded Gemar model is larger than expected.")
             }
-            val magic = temporary.inputStream().use { input ->
+            val magic = temporary.inputStream().use { input: InputStream ->
                 val bytes = ByteArray(4)
                 var offset = 0
                 while (offset < bytes.size) {

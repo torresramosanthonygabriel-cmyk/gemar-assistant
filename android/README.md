@@ -18,13 +18,18 @@ otras apps, llamadas, mensajes o accesibilidad deben confirmarse y usar los perm
 
 1. Instala Android Studio, Android SDK 35 y JDK 17.
 2. Clona este repositorio y abre el directorio `android/` en Android Studio.
-3. Sincroniza Gradle y pulsa **Run** o compila el APK. La primera compilación requiere internet
+3. En **Settings > Build Tools > Gradle > Gradle JDK**, selecciona JDK 17 y sincroniza Gradle.
+4. Pulsa **Run** o compila el APK. La primera compilación requiere internet
    para descargar el modelo GGUF de Qwen (~350–500 MB), el reconocedor Vosk de español, el SDK de
    Sherpa ONNX, la voz mexicana Piper (~21 MB) y los datos de pronunciación eSpeak.
-4. Conecta un dispositivo Android 8.0 (API 26) o posterior, pulsa **Run** y concede el permiso
+5. Conecta un dispositivo Android 8.0 (API 26) o posterior, pulsa **Run** y concede el permiso
    de micrófono. También puedes generar el APK desde **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-5. La primera apertura extrae el modelo Vosk al almacenamiento privado de la app. Después, IA,
+6. La primera apertura extrae el modelo Vosk al almacenamiento privado de la app. Después, IA,
    reconocimiento y síntesis de voz funcionan sin internet ni servicios de voz instalados aparte.
+
+Desde una terminal situada en `android/`, ejecuta `./gradlew assembleDebug` (Linux/macOS) o
+`gradlew.bat assembleDebug` (Windows). El Gradle Wrapper del proyecto descarga y utiliza la
+versión declarada en `gradle/wrapper/gradle-wrapper.properties`.
 
 El APK de depuración queda en `app/build/outputs/apk/debug/app-debug.apk`. Gradle valida los
 SHA-256 del SDK de Sherpa ONNX y de la voz Piper antes de empaquetarlos.
